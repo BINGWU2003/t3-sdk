@@ -1,0 +1,26 @@
+{
+  "name": "t3-sdk",
+  "version": "0.0.1",
+  "description": "Unofficial T3 Code server URL utilities for Node.js and browsers",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BINGWU2003/t3-sdk.git"
+  },
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts"
+  ],
+  "scripts": {
+    "test": "node --test test.mjs"
+  }
+}

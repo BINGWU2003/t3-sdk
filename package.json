@@ -1,7 +1,7 @@
 {
   "name": "t3-sdk",
   "version": "0.0.1",
-  "description": "Unofficial T3 Code server URL utilities for Node.js and browsers",
+  "description": "Build tools for the unofficial T3 Code SDK",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,6 +21,19 @@
     "index.d.ts"
   ],
   "scripts": {
-    "test": "node --test test.mjs"
-  }
+    "test": "node --test test.mjs",
+    "build": "node scripts/prepare.mjs && npm install --prefix package --ignore-scripts && node scripts/compile.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^24.19.5",
+    "@types/three": "^0.180.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
+  },
+  "private": true
 }

@@ -1,0 +1,123 @@
+name: Publish SDK
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Stable upstream tag (vX.Y.Z). Leave blank for latest.'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: sdk-release
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+      channel: ${{ steps.release.outputs.channel }}
+      build: ${{ steps.release.outputs.build }}
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: release
+        run: node scripts/release.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UPSTREAM_SHA: ${{ needs.resolve.outputs.sha }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: git clone --quiet --depth 1 --branch "$TAG" --filter=blob:none --sparse https://github.com/pingdotgg/t3code.git .upstream && git -C .upstream sparse-checkout set packages
+      - run: npm ci --ignore-scripts
+      - run: node scripts/prepare.mjs "$TAG"
+      - run: npm install --prefix package --ignore-scripts --no-audit
+      - run: npm test && node scripts/compile.mjs && node scripts/verify.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sdk
+          path: sdk.tgz
+          if-no-files-found: error
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: sdk
+      - if: needs.resolve.outputs.published == 'false'
+        run: npm publish sdk.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+        env:
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+  release:
+    needs: [resolve, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+      CHANNEL: ${{ needs.resolve.outputs.channel }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: sdk
+      - name: Verify registry integrity and create release
+        run: |
+          expected="sha512-$(openssl dgst -sha512 -binary sdk.tgz | openssl base64 -A)"
+          for i in {1..40}; do
+            actual=$(curl -fsS "https://registry.npmjs.org/t3-sdk/${TAG#v}" | jq -r .dist.integrity) || true
+            if [[ "$actual" == "$expected" ]]; then break; fi
+            sleep 15
+          done
+          test "$actual" = "$expected"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" sdk.tgz --target "$GITHUB_SHA" --generate-notes --latest="$([[ "$CHANNEL" == latest ]] && echo true || echo false)" \
+              --notes "Built from [T3 Code $TAG](https://github.com/pingdotgg/t3code/releases/tag/$TAG) at $SHA. [npm](https://www.npmjs.com/package/t3-sdk/v/${TAG#v})"
+          fi
+  report:
+    needs: [resolve, build, publish, release]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          title="SDK release failed $TAG"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          issue=$(gh issue list --state open --json title,number | jq -r --arg t "$title" '.[] | select(.title==$t) | .number' | head -1)
+          if [[ -n "$issue" ]]; then gh issue comment "$issue" --body "$url"; else gh issue create --title "$title" --body "$url"; fi

@@ -1,0 +1,5 @@
+--- a/shared/src/markdownHast.ts
++++ b/shared/src/markdownHast.ts
+@@ -212 +212 @@
+-export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
++export const CHAT_MARKDOWN_SANITIZE_SCHEMA: Schema = {

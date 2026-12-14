@@ -1,0 +1,7 @@
+--- a/client-runtime/src/readAloudEmoji.ts
++++ b/client-runtime/src/readAloudEmoji.ts
+@@ -17,3 +17,3 @@
+   if (!HAS_EMOJI.test(markdown)) return undefined;
+-  names ??= import("emojibase-data/en/shortcodes/cldr.json").then((module) => {
++  names ??= import("emojibase-data/en/shortcodes/cldr.json", { with: { type: "json" } }).then((module) => {
+     const shortcodes: Readonly<Record<string, string | ReadonlyArray<string>>> = module.default;

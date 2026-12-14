@@ -2,3 +2,7 @@
 node_modules/
 *.tgz
 .verify/
+.upstream/
+.build/
+package/
+*.log

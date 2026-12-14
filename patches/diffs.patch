@@ -1,0 +1,12 @@
+--- a/client-runtime/src/highlightingExtensions.ts
++++ b/client-runtime/src/highlightingExtensions.ts
+@@ -4,3 +4,3 @@
+   setCustomExtension,
+-} from "@pierre/diffs/utils/getFiletypeFromFileName";
++} from "@pierre/diffs";
+ 
+--- a/client-runtime/src/work-log/embeddedScripts.ts
++++ b/client-runtime/src/work-log/embeddedScripts.ts
+@@ -1,1 +1,1 @@
+-import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
++import { getFiletypeFromFileName } from "@pierre/diffs";

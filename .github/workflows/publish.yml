@@ -59,6 +59,7 @@ jobs:
           path: sdk.tgz
           if-no-files-found: error
   publish:
+    if: vars.NPM_PUBLISH_ENABLED == 'true'
     needs: [resolve, build]
     runs-on: ubuntu-latest
     permissions:

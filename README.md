@@ -35,6 +35,11 @@ reject embedded credentials, retain queries and strip WebSocket fragments.
 
 ## Releases
 
+Publishing is disabled by default. After configuring npm trusted publishing for
+`BINGWU2003/t3-sdk` and `publish.yml`, set the GitHub Actions repository variable
+`NPM_PUBLISH_ENABLED` to `true` to enable npm publishing and GitHub Releases.
+Without this variable, the workflow only builds and verifies the package.
+
 The workflow checks official stable releases at 02:00 UTC daily. Run
 [Publish SDK](https://github.com/BINGWU2003/t3-sdk/actions/workflows/publish.yml)
 on main with an optional exact upstream tag such as `v0.1.16`.

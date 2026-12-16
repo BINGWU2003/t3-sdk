@@ -2,4 +2,4 @@
 +++ b/shared/src/markdownHast.ts
 @@ -212 +212 @@
 -export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
-+export const CHAT_MARKDOWN_SANITIZE_SCHEMA: Schema = {
++export const CHAT_MARKDOWN_SANITIZE_SCHEMA: Schema & { protocols: { href: string[] } } = {

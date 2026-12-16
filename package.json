@@ -21,6 +21,7 @@
     "index.d.ts"
   ],
   "scripts": {
+    "build:web": "node scripts/web.mjs",
     "test": "node --test test.mjs",
     "build": "node scripts/prepare.mjs && npm install --prefix package --ignore-scripts && node scripts/compile.mjs",
     "verify": "node scripts/verify.mjs"

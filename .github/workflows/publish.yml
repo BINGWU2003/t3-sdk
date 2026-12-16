@@ -65,7 +65,7 @@ jobs:
       - name: Verify published tarball
         run: |
           expected="sha512-$(openssl dgst -sha512 -binary web.tgz | openssl base64 -A)"
-          for attempt in {1..24}; do
+          for attempt in {1..80}; do
             actual=$(curl -fsS 'https://registry.npmjs.org/t3-sdk/latest' | jq -r .dist.integrity) || true
             if [[ "$actual" == "$expected" ]]; then exit 0; fi
             sleep 15

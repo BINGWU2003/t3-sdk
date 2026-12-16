@@ -8,7 +8,7 @@ import {
   existsSync,
   rmSync,
 } from 'node:fs'
-import { dirname, posix } from 'node:path'
+import { dirname, posix, resolve } from 'node:path'
 import { parse } from 'yaml'
 import ts from 'typescript'
 import {
@@ -23,17 +23,28 @@ import {
 const read = (file) => readFileSync(file, 'utf8')
 const json = (file) => JSON.parse(read(file))
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+const stripSourceMapComment = (text) => text.replace(/\r?\n?\/\/# sourceMappingURL=[^\r\n]+$/, '') + '\n'
 const git = (...args) => execFileSync('git', ['-C', '.upstream', ...args], { encoding: 'utf8' }).trim()
+const untarText = (archive, entry) =>
+  execFileSync('tar', ['-xOzf', archive, entry], { encoding: 'utf8', maxBuffer: 16e6 })
+
+const rootPkg = json('package.json')
+const upstreamConfig = json('upstream.config.json')
+const sdkVersion = process.argv[2] || process.env.SDK_VERSION || rootPkg.version
+if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(sdkVersion)) {
+  throw Error(`Invalid SDK version: ${sdkVersion}`)
+}
+
 const commit = git('rev-parse', 'HEAD')
-const snapshot = process.argv[2] === 'sdk-0.1.17'
-if (snapshot && commit !== '87fb78b5da4a987d06816b12e476f5ce1418cfbf') throw Error('Wrong Web snapshot')
-const tag = snapshot ? 'v0.1.17' : git('describe', '--tags', '--exact-match', '--match', process.argv[2] || 'v*')
-if (
-  !/^v\d+\.\d+\.\d+$/.test(tag) ||
-  (process.env.UPSTREAM_SHA && commit !== process.env.UPSTREAM_SHA) ||
-  git('status', '--porcelain', '--untracked-files=all')
-)
-  throw Error('Expected clean, pinned official release')
+if (git('status', '--porcelain', '--untracked-files=all')) {
+  throw Error('Expected clean .upstream checkout')
+}
+const expectedSha =
+  process.env.UPSTREAM_SHA || (/^[0-9a-f]{40}$/.test(upstreamConfig.ref) ? upstreamConfig.ref : '')
+if (expectedSha && commit !== expectedSha) {
+  throw Error(`Expected .upstream commit ${expectedSha}, got ${commit}. Run "npm run sync:upstream".`)
+}
+
 const root = '.upstream/packages'
 const { catalog } = parse(read('.upstream/pnpm-workspace.yaml'))
 const manifest = (name) => json(root + '/' + name + '/package.json')
@@ -57,11 +68,14 @@ for (const name of wholePackages) {
     }
 }
 for (const [name, files] of vendorClosure(root, entries).byPackage) all.set(name, files)
+
 const out = 'package'
-for (const dir of ['src', 'dist']) rmSync(out + '/' + dir, { recursive: true, force: true })
+for (const dir of ['src', 'dist', 'vendor']) rmSync(out + '/' + dir, { recursive: true, force: true })
+
 const paths = new Map(),
   deps = {},
-  exports = json('package.json').exports
+  exports = { ...rootPkg.exports }
+
 for (const [name, files] of all) {
   const pkg = manifest(name)
   for (const f of files) {
@@ -83,14 +97,15 @@ for (const [name, files] of all) {
     deps[dep] = version
   }
 }
+
 for (const f of readdirSync('patches')
   .filter((f) => f.endsWith('.patch'))
   .sort()) {
-  execFileSync('git', ['apply', '--unidiff-zero', '--directory=package/src',
-    ...(snapshot ? ['--exclude=package/src/contracts/src/scheduledTask.ts'] : []), 'patches/' + f], {
+  execFileSync('git', ['apply', '--unidiff-zero', '--directory=package/src', 'patches/' + f], {
     stdio: 'inherit',
   })
 }
+
 for (const [alias, file] of Object.entries({
   'rpc/session': 'rpc/session',
   'rpc/http': 'rpc/http',
@@ -100,13 +115,19 @@ for (const [alias, file] of Object.entries({
 })) {
   paths.set('client-runtime/' + alias, 'client-runtime/src/' + file + '.ts')
 }
+
+const extraVendorExports = new Set([
+  'provider-core/client',
+  'secret-provider-definitions/registry',
+  'secret-provider-onepassword/shared/definition',
+])
+
 for (const [key, file] of paths) {
-  if (!wholePackages.has(key.split('/')[0]) && ![
-    'provider-core/client', 'secret-provider-definitions/registry', 'secret-provider-onepassword/shared/definition',
-  ].includes(key)) continue
+  if (!wholePackages.has(key.split('/')[0]) && !extraVendorExports.has(key)) continue
   const base = './dist/' + file.slice(0, -3)
   exports['./' + key] = { types: base + '.d.ts', import: base + '.js' }
 }
+
 // Resolve both runtime and type imports before emitting declarations.
 for (const [name, files] of all)
   for (const f of files) {
@@ -140,8 +161,8 @@ for (const [name, files] of all)
           if (!target) throw Error(file + ' ' + spec)
         }
         if (target) {
-          const path = posix.relative(posix.dirname(file), target).replace(/\.ts$/, '.js')
-          edits.push([node.getStart(), node.end, JSON.stringify(path.startsWith('.') ? path : './' + path)])
+          const rel = posix.relative(posix.dirname(file), target).replace(/\.ts$/, '.js')
+          edits.push([node.getStart(), node.end, JSON.stringify(rel.startsWith('.') ? rel : './' + rel)])
         }
       }
       ts.forEachChild(node, visit)
@@ -150,6 +171,7 @@ for (const [name, files] of all)
     for (const [start, end, value] of edits.reverse()) src = src.slice(0, start) + value + src.slice(end)
     writeFileSync(dest, src)
   }
+
 for (const [name, entry] of [
   ['shared', 'formatBytes'],
   ['client-runtime', 'rpc/session'],
@@ -159,26 +181,84 @@ for (const [name, entry] of [
   writeFileSync(out + '/src/' + name + '/index.ts', 'export * from "./' + target + '";\n')
   exports['./' + name] = { types: base + '.d.ts', import: base + '.js' }
 }
+
+// Bundle @pierre/words core + wasm from upstream apps/web/deps so downstream clients don't need local tarballs.
+const webPkg = json('.upstream/apps/web/package.json')
+const wordsSpec = webPkg.dependencies?.['@pierre/words']
+if (!wordsSpec?.startsWith('file:')) {
+  throw Error(`Expected file: dependency for @pierre/words in apps/web/package.json, got ${wordsSpec}`)
+}
+const wordsTarballRel = wordsSpec.slice('file:'.length)
+const wordsTarball = resolve('.upstream/apps/web', wordsTarballRel)
+if (!existsSync(wordsTarball)) throw Error(`Missing @pierre/words tarball: ${wordsTarball}`)
+
+const wordsOut = out + '/vendor/pierre-words'
+mkdirSync(wordsOut, { recursive: true })
+for (const name of ['core.js', 'core.d.ts', 'types.d.ts', 'internal.d.ts']) {
+  writeFileSync(wordsOut + '/' + name, stripSourceMapComment(untarText(wordsTarball, 'package/dist/' + name)))
+}
+writeFileSync(wordsOut + '/words.wasm.mjs', untarText(wordsTarball, 'package/dist/words.wasm.mjs'))
+writeFileSync(
+  wordsOut + '/words.wasm.d.ts',
+  'declare const bytes: Uint8Array<ArrayBuffer>;\nexport default bytes;\n',
+)
+writeFileSync(out + '/LICENSE.pierre-words', untarText(wordsTarball, 'package/LICENSE.md'))
+writeFileSync(out + '/NOTICE.pierre-words', untarText(wordsTarball, 'package/NOTICE.md'))
+const wordsPkg = JSON.parse(untarText(wordsTarball, 'package/package.json'))
+const wordsFork = JSON.parse(untarText(wordsTarball, 'package/t3-fork.json'))
+
+exports['./pierre-words/core'] = {
+  types: './vendor/pierre-words/core.d.ts',
+  import: './vendor/pierre-words/core.js',
+}
+exports['./pierre-words/wasm'] = {
+  types: './vendor/pierre-words/words.wasm.d.ts',
+  import: './vendor/pierre-words/words.wasm.mjs',
+}
+
 for (const file of ['index.js', 'index.d.ts', 'README.md', 'LICENSE', 'LICENSE.vscode'])
   copyFileSync(file, out + '/' + file)
 copyFileSync('.upstream/LICENSE', out + '/LICENSE.t3code')
-const { repository, license, main, types, devDependencies } = json('package.json')
+
+const { repository, license, main, types, devDependencies } = rootPkg
 for (const name of ['@types/hast', '@types/mdast', '@types/three']) deps[name] = devDependencies[name]
-if (snapshot) deps.koffi = manifest('shared').devDependencies.koffi
+const sharedKoffi = manifest('shared').devDependencies?.koffi
+if (sharedKoffi) deps.koffi = sharedKoffi
+
 save(out + '/package.json', {
   name: 't3-sdk',
-  version: tag.slice(1),
+  version: sdkVersion,
   type: 'module',
   license,
   repository,
   main,
   types,
   exports,
-  description: 'Unofficial T3 Code client runtime, protocol contracts and shared utilities',
-  files: ['dist', 'index.js', 'index.d.ts', 'LICENSE.t3code', 'LICENSE.vscode', 'upstream.json'],
+  description: 'Unofficial T3 Code client runtime, protocol contracts, shared utilities and markdown WASM core',
+  files: [
+    'dist',
+    'vendor',
+    'index.js',
+    'index.d.ts',
+    'LICENSE.t3code',
+    'LICENSE.vscode',
+    'LICENSE.pierre-words',
+    'NOTICE.pierre-words',
+    'upstream.json',
+  ],
   dependencies: deps,
 })
-save(out + '/upstream.json', { tag: snapshot ? null : tag, commit, packages: [...all.keys()].sort() })
+save(out + '/upstream.json', {
+  repository: upstreamConfig.repository,
+  ref: upstreamConfig.ref,
+  commit,
+  packages: [...all.keys()].sort(),
+  pierreWords: {
+    version: wordsPkg.version,
+    tarball: wordsTarballRel,
+    ...wordsFork,
+  },
+})
 save(out + '/tsconfig.json', {
   compilerOptions: {
     target: 'ES2023',
@@ -196,4 +276,4 @@ save(out + '/tsconfig.json', {
   },
   include: ['src'],
 })
-console.log(tag, commit, all.size, 'packages', Object.keys(exports).length, 'exports')
+console.log(`t3-sdk@${sdkVersion}`, commit, all.size, 'packages', Object.keys(exports).length, 'exports')

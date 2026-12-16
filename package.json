@@ -1,6 +1,6 @@
 {
   "name": "t3-sdk",
-  "version": "0.0.1",
+  "version": "0.2.0",
   "description": "Build tools for the unofficial T3 Code SDK",
   "license": "MIT",
   "repository": {
@@ -21,9 +21,10 @@
     "index.d.ts"
   ],
   "scripts": {
-    "build:web": "node scripts/web.mjs",
+    "sync:upstream": "node scripts/sync-upstream.mjs",
     "test": "node --test test.mjs",
     "build": "node scripts/prepare.mjs && npm install --prefix package --ignore-scripts && node scripts/compile.mjs",
+    "check:web": "node scripts/check-web.mjs .upstream package",
     "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {

@@ -16,7 +16,7 @@ const npm = (args, cwd) =>
 const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts'], 'package'))
 const sdk = JSON.parse(readFileSync('package/package.json'))
 assert.equal(packed.name, 't3-sdk')
-assert.match(packed.version, /^\d+\.\d+\.\d+$/)
+assert.match(packed.version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
 for (const { path } of packed.files) {
   assert(
     !/node_modules|\.npmrc|\.test\.|managedPolicyFile|envTrampoline|nodeSqliteClient|\/server\//.test(path),
@@ -27,8 +27,14 @@ for (const { path } of packed.files) {
     assert(!/(?:from\s*|import\s*\(?\s*)['"](?:@t3tools\/|ffi-rs|node:sqlite)/.test(source), path)
   }
 }
-for (const path of ['LICENSE.t3code', 'LICENSE.vscode', 'upstream.json'])
-  assert(packed.files.some((f) => f.path === path))
+for (const path of [
+  'LICENSE.t3code',
+  'LICENSE.vscode',
+  'LICENSE.pierre-words',
+  'NOTICE.pierre-words',
+  'upstream.json',
+])
+  assert(packed.files.some((f) => f.path === path), `Missing ${path} in tarball`)
 const dir = mkdtempSync(join(tmpdir(), 't3-sdk-check-'))
 const node = (args) => execFileSync(process.execPath, args, { cwd: dir, stdio: 'inherit' })
 try {
@@ -43,8 +49,13 @@ try {
 import {ThreadId, WsRpcGroup} from 't3-sdk/contracts'
 import {formatBytes} from 't3-sdk/shared'
 import {RpcSessionFactory} from 't3-sdk/client-runtime'
+import {init as initWords, renderToHtml as renderWords} from 't3-sdk/pierre-words/core'
+import wordsWasm from 't3-sdk/pierre-words/wasm'
 if (!ThreadId || !WsRpcGroup || !RpcSessionFactory || formatBytes(1024)!=='1.0 KB' ||
-    toWebSocketUrl('https://example.org/ws').protocol!=='wss:') throw Error('SDK smoke failed')`
+    toWebSocketUrl('https://example.org/ws').protocol!=='wss:') throw Error('SDK smoke failed')
+initWords(await WebAssembly.compile(wordsWasm))
+if (!new TextDecoder().decode(renderWords('**ok**')).includes('<strong>ok</strong>'))
+  throw Error('Words smoke failed')`
   writeFileSync(join(dir, 'smoke.mts'), smoke)
   writeFileSync(join(dir, 'smoke.mjs'), smoke)
   node(['smoke.mjs'])
@@ -88,6 +99,7 @@ if (!ThreadId || !WsRpcGroup || !RpcSessionFactory || formatBytes(1024)!=='1.0 K
       type: 'module',
       content: readFileSync(join(dir, 'browser.mjs'), 'utf8') + '\nwindow.sdkPassed=true',
     })
+    await page.waitForFunction(() => window.sdkPassed === true, undefined, { timeout: 10000 })
     assert.deepEqual(errors, [])
     assert(await page.evaluate(() => window.sdkPassed))
   } finally {

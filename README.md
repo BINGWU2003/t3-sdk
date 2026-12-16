@@ -1,8 +1,9 @@
 # t3-sdk
 
 Unofficial, independent TypeScript SDK for [T3 Code](https://github.com/pingdotgg/t3code).
-ES modules for Node.js 24 and browser bundlers. This package contains client
-code and protocol definitions. Run a T3 Code server separately.
+ES modules for Node.js 24 and browser bundlers. This package contains compiled client
+modules, protocol contracts, shared utilities, and the bundled `@pierre/words` markdown
+WASM core used by T3 Code's web client. Run a T3 Code server separately.
 
 ```sh
 npm install t3-sdk
@@ -13,83 +14,71 @@ import { toWebSocketUrl } from 't3-sdk'
 import { ThreadId, WsRpcGroup } from 't3-sdk/contracts'
 import { formatBytes } from 't3-sdk/shared'
 import { RpcSessionFactory } from 't3-sdk/client-runtime'
+import { init as initWords, renderToHtml } from 't3-sdk/pierre-words/core'
+import wordsWasm from 't3-sdk/pierre-words/wasm'
 
 console.log(toWebSocketUrl('https://example.org/t3/ws').href)
 console.log(formatBytes(1024))
+initWords(await WebAssembly.compile(wordsWasm))
+console.log(new TextDecoder().decode(renderToHtml('**hello**')))
 ```
 
 | Import | Purpose |
 | --- | --- |
-| `t3-sdk` | parseServerUrl, toHttpUrl and toWebSocketUrl |
+| `t3-sdk` | `parseServerUrl`, `toHttpUrl` and `toWebSocketUrl` |
 | `t3-sdk/contracts` | Effect schemas, IDs and RPC definitions |
-| `t3-sdk/shared` | formatBytes |
+| `t3-sdk/shared` | Shared utilities |
 | `t3-sdk/client-runtime` | RPC session factory, make and layer |
 | `t3-sdk/client-runtime/rpc/http` | HTTP client helpers |
 | `t3-sdk/client-runtime/connection/model` | Connection model |
+| `t3-sdk/pierre-words/core` | T3 fork of `@pierre/words` markdown renderer core |
+| `t3-sdk/pierre-words/wasm` | Inlined WebAssembly bytes (`Uint8Array`) for `init()` |
 
-Use the published package's `exports` map for individual subpaths. Some
-utilities such as shell operations require Node.js. The browser test covers
-the imports in the example. Supply endpoint paths and authentication yourself.
-Bare addresses default to HTTP. Use HTTPS for remote servers. URL helpers
-reject embedded credentials, retain queries and strip WebSocket fragments.
+Use the published package's `exports` map for individual subpaths. Some utilities such as
+shell operations require Node.js. Supply endpoint paths and authentication yourself.
+Bare addresses default to HTTP. Use HTTPS for remote servers. URL helpers reject embedded
+credentials, retain queries and strip WebSocket fragments.
 
-### Web client compatibility
+## Versioning & manual sync
 
-SDK 0.1.17 targets T3 Code source revision `87fb78b5da4a987d06816b12e476f5ce1418cfbf` (after upstream v0.1.16).
-The SDK patch version is independent of the desktop version. This build includes compiled ES modules and
-declarations for the Web client's imports, including weekday labels, scheduled task send modes, the provider
-client and secret provider definitions. Use `npm install t3-sdk@0.1.17` to pin this snapshot.
+`t3-sdk` uses its own independent semantic version in `package.json` and is no longer tied
+to upstream T3 Code release tags or scheduled syncs.
 
-## Releases
+To sync to a new upstream commit or tag:
 
-Publishing is disabled by default. After configuring npm trusted publishing for
-`BINGWU2003/t3-sdk` and `publish.yml`, set the GitHub Actions repository variable
-`NPM_PUBLISH_ENABLED` to `true` to enable npm publishing and GitHub Releases.
-Without this variable, the workflow only builds and verifies the package.
+1. Update `ref` in `upstream.config.json` (commit SHA, tag, or branch) and bump `version` in `package.json`.
+2. Verify locally:
+   ```sh
+   npm ci --ignore-scripts
+   npm run sync:upstream
+   npm test
+   npm run build
+   npm run check:web
+   npm run verify
+   ```
+3. Push to `main` and manually trigger the [Publish SDK](https://github.com/BINGWU2003/t3-sdk/actions/workflows/publish.yml) workflow (`workflow_dispatch`).
 
-The workflow checks official stable releases at 02:00 UTC daily. Run
-[Publish SDK](https://github.com/BINGWU2003/t3-sdk/actions/workflows/publish.yml)
-on main with an optional exact upstream tag such as `v0.1.16`.
-An older tag uses the npm `backfill` channel. Published versions are immutable.
-The npm tarball includes `upstream.json` with the upstream commit and package list.
-Release histories are on [GitHub](https://github.com/BINGWU2003/t3-sdk/releases).
-The initial 0.0.1 release only includes URL helpers.
-
-The build runs without publish credentials. A separate GitHub-hosted job uses
-npm trusted publishing with OIDC to publish the tested tarball. The release
-job checks npm SHA-512 integrity. Failures open a GitHub issue. Inspect the
-failed step and adjust patches or dependencies before rerunning.
+Publishing requires the GitHub Actions repository variable `NPM_PUBLISH_ENABLED=true` and
+npm trusted publishing (OIDC). When enabled, the workflow publishes `sdk.tgz` to npm
+(`latest`), verifies registry SHA-512 integrity, and creates the matching GitHub Release
+`v<version>`. Each published tarball includes `upstream.json` recording the exact upstream
+commit, package list, and `@pierre/words` fork revision.
 
 ## Local verification
 
-Use Node.js 24, npm 11, Git, and Chrome. Set CHROME_PATH for a custom executable.
-From a clean clone run
-
-```sh
-git clone --depth 1 --branch v0.1.16 --filter=blob:none --sparse https://github.com/pingdotgg/t3code.git .upstream
-git -C .upstream sparse-checkout set packages
-npm ci --ignore-scripts
-node scripts/prepare.mjs v0.1.16
-npm install --prefix package --ignore-scripts
-npm test
-node scripts/compile.mjs
-node scripts/verify.mjs
-```
-
-Only the generated package directory is packed. The private root manifest
-describes build tooling. The build resolves internal imports to relative ESM
-paths and preserves client subpaths. Most types are emitted as declarations.
-For large Effect schemas that exceed TypeScript's serialization limit, the
-declaration forwards to checked TypeScript source for inference. Use a modern
-TypeScript compiler with ES2023 and DOM libraries.
+Requires Node.js 24, npm 11, Git, `tar`, and Chrome (set `CHROME_PATH` for a custom executable).
+Only the generated `package/` directory is packed into `sdk.tgz`. Internal `@t3tools/*`
+imports are resolved to relative ESM paths, and for large Effect schemas that exceed
+TypeScript's declaration serialization limit, `scripts/compile.mjs` preserves inference via
+`.inference.ts` facades.
 
 ## Compatibility and attribution
 
-Patches retain Windows command escaping, forward-compatible scheduled tasks
-and RPC parameter types. They also cover Node JSON imports, portable schema
-types and the public Pierre Diffs entry point. Patches apply to generated
-copies only. A conflict stops publication.
+Patches retain Windows command escaping, explicit RPC parameter types for `tsc`, Node JSON
+import attributes, portable schema types and the public `@pierre/diffs` entry point.
+Patches apply to generated copies only.
 
-MIT. Includes [T3 Code](https://github.com/pingdotgg/t3code) sources (LICENSE.t3code
-in the package). Dependency traversal and adapter patches adapted from
-[T3 VSCode](https://github.com/busFred/t3-vscode) under LICENSE.vscode.
+- MIT (`LICENSE`).
+- Includes [T3 Code](https://github.com/pingdotgg/t3code) sources (`LICENSE.t3code`).
+- Dependency traversal and adapter patches adapted from [T3 VSCode](https://github.com/busFred/t3-vscode) (`LICENSE.vscode`).
+- Includes compiled core and WASM assets from T3's fork of [`@pierre/words`](https://github.com/pingdotgg/pierre/tree/fork/t3-words) under Apache-2.0 (`LICENSE.pierre-words`, with third-party data attributions preserved in `NOTICE.pierre-words`).

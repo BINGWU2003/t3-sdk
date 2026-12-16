@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Stable upstream tag (vX.Y.Z), web for the pinned browser preview, or blank for latest.'
+        description: 'Stable upstream tag (vX.Y.Z), sdk-0.1.17 for the pinned SDK release, or blank for latest.'
         required: false
         type: string
 permissions:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   web-build:
-    if: github.event_name == 'workflow_dispatch' && inputs.tag == 'web'
+    if: github.event_name == 'workflow_dispatch' && inputs.tag == 'sdk-0.1.17'
     runs-on: ubuntu-latest
     env:
       WEB_SHA: 87fb78b5da4a987d06816b12e476f5ce1418cfbf
@@ -37,8 +37,9 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --ignore-scripts && npm test
-      - run: node scripts/web.mjs .upstream && node scripts/check-web.mjs .upstream
-      - run: npm pack ./.build/web --ignore-scripts --silent && mv t3-sdk-0.1.16-web.1.tgz web.tgz
+      - run: node scripts/prepare.mjs sdk-0.1.17 && npm install --prefix package --ignore-scripts --no-audit
+      - run: node scripts/compile.mjs && node scripts/check-web.mjs .upstream package
+      - run: node scripts/verify.mjs && mv sdk.tgz web.tgz
       - uses: actions/upload-artifact@v6
         with:
           name: web-sdk
@@ -60,9 +61,18 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: web-sdk
-      - run: npm publish web.tgz --ignore-scripts --access public --tag web --provenance
+      - run: npm publish web.tgz --ignore-scripts --access public --tag latest --provenance
+      - name: Verify published tarball
+        run: |
+          expected="sha512-$(openssl dgst -sha512 -binary web.tgz | openssl base64 -A)"
+          for attempt in {1..24}; do
+            actual=$(curl -fsS 'https://registry.npmjs.org/t3-sdk/latest' | jq -r .dist.integrity) || true
+            if [[ "$actual" == "$expected" ]]; then exit 0; fi
+            sleep 15
+          done
+          exit 1
   resolve:
-    if: github.ref == 'refs/heads/main' && inputs.tag != 'web'
+    if: github.ref == 'refs/heads/main' && inputs.tag != 'sdk-0.1.17'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}

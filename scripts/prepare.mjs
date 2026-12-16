@@ -25,7 +25,9 @@ const json = (file) => JSON.parse(read(file))
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
 const git = (...args) => execFileSync('git', ['-C', '.upstream', ...args], { encoding: 'utf8' }).trim()
 const commit = git('rev-parse', 'HEAD')
-const tag = git('describe', '--tags', '--exact-match', '--match', process.argv[2] || 'v*')
+const snapshot = process.argv[2] === 'sdk-0.1.17'
+if (snapshot && commit !== '87fb78b5da4a987d06816b12e476f5ce1418cfbf') throw Error('Wrong Web snapshot')
+const tag = snapshot ? 'v0.1.17' : git('describe', '--tags', '--exact-match', '--match', process.argv[2] || 'v*')
 if (
   !/^v\d+\.\d+\.\d+$/.test(tag) ||
   (process.env.UPSTREAM_SHA && commit !== process.env.UPSTREAM_SHA) ||
@@ -84,7 +86,8 @@ for (const [name, files] of all) {
 for (const f of readdirSync('patches')
   .filter((f) => f.endsWith('.patch'))
   .sort()) {
-  execFileSync('git', ['apply', '--unidiff-zero', '--directory=package/src', 'patches/' + f], {
+  execFileSync('git', ['apply', '--unidiff-zero', '--directory=package/src',
+    ...(snapshot ? ['--exclude=package/src/contracts/src/scheduledTask.ts'] : []), 'patches/' + f], {
     stdio: 'inherit',
   })
 }
@@ -98,7 +101,9 @@ for (const [alias, file] of Object.entries({
   paths.set('client-runtime/' + alias, 'client-runtime/src/' + file + '.ts')
 }
 for (const [key, file] of paths) {
-  if (!wholePackages.has(key.split('/')[0])) continue
+  if (!wholePackages.has(key.split('/')[0]) && ![
+    'provider-core/client', 'secret-provider-definitions/registry', 'secret-provider-onepassword/shared/definition',
+  ].includes(key)) continue
   const base = './dist/' + file.slice(0, -3)
   exports['./' + key] = { types: base + '.d.ts', import: base + '.js' }
 }
@@ -159,6 +164,7 @@ for (const file of ['index.js', 'index.d.ts', 'README.md', 'LICENSE', 'LICENSE.v
 copyFileSync('.upstream/LICENSE', out + '/LICENSE.t3code')
 const { repository, license, main, types, devDependencies } = json('package.json')
 for (const name of ['@types/hast', '@types/mdast', '@types/three']) deps[name] = devDependencies[name]
+if (snapshot) deps.koffi = manifest('shared').devDependencies.koffi
 save(out + '/package.json', {
   name: 't3-sdk',
   version: tag.slice(1),
@@ -172,7 +178,7 @@ save(out + '/package.json', {
   files: ['dist', 'index.js', 'index.d.ts', 'LICENSE.t3code', 'LICENSE.vscode', 'upstream.json'],
   dependencies: deps,
 })
-save(out + '/upstream.json', { tag, commit, packages: [...all.keys()].sort() })
+save(out + '/upstream.json', { tag: snapshot ? null : tag, commit, packages: [...all.keys()].sort() })
 save(out + '/tsconfig.json', {
   compilerOptions: {
     target: 'ES2023',

@@ -33,6 +33,13 @@ the imports in the example. Supply endpoint paths and authentication yourself.
 Bare addresses default to HTTP. Use HTTPS for remote servers. URL helpers
 reject embedded credentials, retain queries and strip WebSocket fragments.
 
+### Web client compatibility
+
+SDK 0.1.17 targets T3 Code source revision `87fb78b5da4a987d06816b12e476f5ce1418cfbf` (after upstream v0.1.16).
+The SDK patch version is independent of the desktop version. This build includes compiled ES modules and
+declarations for the Web client's imports, including weekday labels, scheduled task send modes, the provider
+client and secret provider definitions. Use `npm install t3-sdk@0.1.17` to pin this snapshot.
+
 ## Releases
 
 Publishing is disabled by default. After configuring npm trusted publishing for

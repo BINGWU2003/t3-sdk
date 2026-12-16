@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Stable upstream tag (vX.Y.Z). Leave blank for latest.'
+        description: 'Stable upstream tag (vX.Y.Z), web for the pinned browser preview, or blank for latest.'
         required: false
         type: string
 permissions:
@@ -14,8 +14,55 @@ concurrency:
   group: sdk-release
   cancel-in-progress: false
 jobs:
+  web-build:
+    if: github.event_name == 'workflow_dispatch' && inputs.tag == 'web'
+    runs-on: ubuntu-latest
+    env:
+      WEB_SHA: 87fb78b5da4a987d06816b12e476f5ce1418cfbf
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: ${{ env.WEB_SHA }}
+          path: .upstream
+          sparse-checkout: |
+            packages
+            apps/web
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts && npm test
+      - run: node scripts/web.mjs .upstream && node scripts/check-web.mjs .upstream
+      - run: npm pack ./.build/web --ignore-scripts --silent && mv t3-sdk-0.1.16-web.1.tgz web.tgz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: web-sdk
+          path: web.tgz
+          if-no-files-found: error
+  web-publish:
+    if: vars.NPM_PUBLISH_ENABLED == 'true'
+    needs: web-build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-sdk
+      - run: npm publish web.tgz --ignore-scripts --access public --tag web --provenance
   resolve:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.tag != 'web'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}

@@ -25,12 +25,12 @@ jobs:
       - id: config
         run: |
           echo "version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")" >> "$GITHUB_OUTPUT"
-          echo "upstream_repo=$(node -p "JSON.parse(require('fs').readFileSync('upstream.config.json','utf8')).repository")" >> "$GITHUB_OUTPUT"
-          echo "upstream_ref=$(node -p "JSON.parse(require('fs').readFileSync('upstream.config.json','utf8')).ref")" >> "$GITHUB_OUTPUT"
+          echo "upstream_repo=pingdotgg/t3code" >> "$GITHUB_OUTPUT"
+          echo "upstream_ref=$(jq -r .tag .t3code-release.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: ${{ steps.config.outputs.upstream_repo }}
-          ref: ${{ steps.config.outputs.upstream_ref }}
+          ref: refs/tags/${{ steps.config.outputs.upstream_ref }}
           path: .upstream
           sparse-checkout: |
             packages
@@ -113,8 +113,9 @@ jobs:
             echo "Registry integrity mismatch for t3-sdk@${SDK_VERSION}: ${actual} != ${expected}" >&2
             exit 1
           fi
+          upstream_tag=$(tar -xOzf sdk.tgz package/upstream.json | jq -er .tag)
           tag="v${SDK_VERSION}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" sdk.tgz --target "$GITHUB_SHA" --generate-notes --latest \
-              --notes "Built from [${UPSTREAM_REPO}@${UPSTREAM_SHA:0:8}](https://github.com/${UPSTREAM_REPO}/commit/${UPSTREAM_SHA}). [npm](https://www.npmjs.com/package/t3-sdk/v/${SDK_VERSION})"
+              --notes "T3 SDK v${SDK_VERSION} · [T3 Code ${upstream_tag}](https://github.com/${UPSTREAM_REPO}/releases/tag/${upstream_tag}) · Stable · [${UPSTREAM_REPO}@${UPSTREAM_SHA:0:8}](https://github.com/${UPSTREAM_REPO}/commit/${UPSTREAM_SHA}). [npm](https://www.npmjs.com/package/t3-sdk/v/${SDK_VERSION})"
           fi

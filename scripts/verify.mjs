@@ -1,3 +1,4 @@
+import { readRelease } from './release.mjs'
 import { chromium } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync, renameSync, existsSync, rmSync } from 'node:fs'
@@ -42,6 +43,9 @@ try {
   const { copyFileSync } = await import('node:fs')
   copyFileSync('package/' + packed.filename, join(dir, 'sdk.tgz'))
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', './sdk.tgz'], dir)
+  const metadata = JSON.parse(readFileSync(join(dir, 'node_modules/t3-sdk/upstream.json')))
+  const expected = { ...readRelease(), sdkVersion: packed.version, channel: 'stable' }
+  for (const [key, value] of Object.entries(expected)) assert.equal(metadata[key], value, key)
   for (const entry of Object.values(sdk.exports)) {
     for (const path of Object.values(entry)) assert(existsSync(join(dir, 'node_modules/t3-sdk', path)), path)
   }

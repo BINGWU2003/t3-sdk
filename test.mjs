@@ -1,3 +1,4 @@
+import { readRelease, validate, badge } from './scripts/release.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseServerUrl, toHttpUrl, toWebSocketUrl } from 't3-sdk'
@@ -21,5 +22,13 @@ test('reject malformed addresses, credentials and other protocols', () => {
   for (const bad of ['', null, '/path', 'https:///host', 'http:/host', 'a b',
     'localhost:65536', 'ftp://example.org', 'https://user:pass@host', 'file:///tmp']) {
     assert.throws(() => parseServerUrl(bad), TypeError)
+  }
+})
+
+test('release metadata accepts only stable tags, exact commits and publication dates', () => {
+  const release = readRelease()
+  assert.ok(badge(release).includes('/releases/tag/' + release.tag))
+  for (const invalid of [{ tag: 'v1.0.0-nightly' }, { commit: 'main' }, { releasedAt: 'invalid' }]) {
+    assert.throws(() => validate({ ...release, ...invalid }))
   }
 })

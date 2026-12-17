@@ -1,5 +1,7 @@
 # t3-sdk
 
+[![T3 Code v0.1.16 Stable](https://img.shields.io/badge/T3_Code-v0.1.16_Stable-27864a)](https://github.com/pingdotgg/t3code/releases/tag/v0.1.16)
+
 Unofficial, independent TypeScript SDK for [T3 Code](https://github.com/pingdotgg/t3code).
 ES modules for Node.js 24 and browser bundlers. This package contains compiled client
 modules, protocol contracts, shared utilities, and the bundled `@pierre/words` markdown
@@ -39,14 +41,20 @@ shell operations require Node.js. Supply endpoint paths and authentication yours
 Bare addresses default to HTTP. Use HTTPS for remote servers. URL helpers reject embedded
 credentials, retain queries and strip WebSocket fragments.
 
+## Check the installed SDK
+
+```sh
+node -p "require('./node_modules/t3-sdk/upstream.json')"
+```
+
 ## Versioning & manual sync
 
 `t3-sdk` uses its own independent semantic version in `package.json` and is no longer tied
 to upstream T3 Code release tags or scheduled syncs.
 
-To sync to a new upstream commit or tag:
+To sync to a stable upstream release, use its exact tag.
 
-1. Update `ref` in `upstream.config.json` (commit SHA, tag, or branch) and bump `version` in `package.json`.
+1. Run `npm run sync:upstream -- v0.1.16` with the desired stable tag. Commit the updated `.t3code-release.json` and README badge alongside the SDK version bump.
 2. Verify locally:
    ```sh
    npm ci --ignore-scripts
@@ -61,8 +69,7 @@ To sync to a new upstream commit or tag:
 Publishing requires the GitHub Actions repository variable `NPM_PUBLISH_ENABLED=true` and
 npm trusted publishing (OIDC). When enabled, the workflow publishes `sdk.tgz` to npm
 (`latest`), verifies registry SHA-512 integrity, and creates the matching GitHub Release
-`v<version>`. Each published tarball includes `upstream.json` recording the exact upstream
-commit, package list, and `@pierre/words` fork revision.
+`v<version>`. Each published tarball includes `upstream.json` recording the SDK version, stable channel, upstream tag, publication time, commit, package list, and `@pierre/words` fork revision.
 
 ## Local verification
 

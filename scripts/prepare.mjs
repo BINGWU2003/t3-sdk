@@ -1,3 +1,4 @@
+import { badge, readRelease, repository as upstreamRepo } from './release.mjs'
 import { execFileSync } from 'node:child_process'
 import {
   readFileSync,
@@ -29,7 +30,7 @@ const untarText = (archive, entry) =>
   execFileSync('tar', ['-xOzf', archive, entry], { encoding: 'utf8', maxBuffer: 16e6 })
 
 const rootPkg = json('package.json')
-const upstreamConfig = json('upstream.config.json')
+const release = readRelease()
 const sdkVersion = process.argv[2] || process.env.SDK_VERSION || rootPkg.version
 if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(sdkVersion)) {
   throw Error(`Invalid SDK version: ${sdkVersion}`)
@@ -39,11 +40,12 @@ const commit = git('rev-parse', 'HEAD')
 if (git('status', '--porcelain', '--untracked-files=all')) {
   throw Error('Expected clean .upstream checkout')
 }
-const expectedSha =
-  process.env.UPSTREAM_SHA || (/^[0-9a-f]{40}$/.test(upstreamConfig.ref) ? upstreamConfig.ref : '')
-if (expectedSha && commit !== expectedSha) {
+const expectedSha = release.commit
+if (commit !== expectedSha) {
   throw Error(`Expected .upstream commit ${expectedSha}, got ${commit}. Run "npm run sync:upstream".`)
 }
+
+if (!read('README.md').includes(badge(release))) throw Error('Run npm run sync:upstream to refresh the README badge')
 
 const root = '.upstream/packages'
 const { catalog } = parse(read('.upstream/pnpm-workspace.yaml'))
@@ -249,8 +251,11 @@ save(out + '/package.json', {
   dependencies: deps,
 })
 save(out + '/upstream.json', {
-  repository: upstreamConfig.repository,
-  ref: upstreamConfig.ref,
+  ...release,
+  channel: 'stable',
+  sdkVersion,
+  repository: upstreamRepo,
+  ref: commit,
   commit,
   packages: [...all.keys()].sort(),
   pierreWords: {

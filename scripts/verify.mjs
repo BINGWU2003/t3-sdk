@@ -49,6 +49,12 @@ try {
 import {ThreadId, WsRpcGroup} from 't3-sdk/contracts'
 import {formatBytes} from 't3-sdk/shared'
 import {RpcSessionFactory} from 't3-sdk/client-runtime'
+import {EnvironmentRpcRequestObserver} from 't3-sdk/client-runtime/rpc'
+import {filterSharedServerPatch, splitSharedServerPatch} from 't3-sdk/client-runtime/state/shared-settings'
+import {getQuestionAnswerPreview, hasQuestionAnswer} from 't3-sdk/client-runtime/work-log/user-input'
+if (!EnvironmentRpcRequestObserver || ![filterSharedServerPatch, splitSharedServerPatch,
+    getQuestionAnswerPreview, hasQuestionAnswer].every(fn => typeof fn === 'function'))
+  throw Error('Missing T3 Code v0.1.16 Web runtime exports')
 import {init as initWords, renderToHtml as renderWords} from 't3-sdk/pierre-words/core'
 import wordsWasm from 't3-sdk/pierre-words/wasm'
 if (!ThreadId || !WsRpcGroup || !RpcSessionFactory || formatBytes(1024)!=='1.0 KB' ||
